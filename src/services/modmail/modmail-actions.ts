@@ -305,7 +305,26 @@ export async function mailAction(interaction: InGuildChatInputInteraction): Prom
             }
 
             const newThread = await targetChannel.threads.create({ name: channel.name, type: ChannelType.PrivateThread });
-            await newThread.send({ embeds: [modmailNoticeEmbed(`Moved to **${target.label}**.`)] });
+
+            // Private threads aren't visible just from having ViewChannel on the parent — Discord only
+            // shows them to whoever's been explicitly added as a thread member (or has Manage Threads).
+            // Add every staff member for the target category so they're actually in the thread, not just
+            // theoretically allowed to see it.
+            const targetStaffRoleIds = [...new Set([...settings.staffRoleIds, ...target.staffRoleIds])];
+            if (targetStaffRoleIds.length > 0) {
+                await interaction.guild.members.fetch().catch(() => null);
+                const staffMembers = interaction.guild.members.cache.filter(m => m.roles.cache.some(r => targetStaffRoleIds.includes(r.id)));
+                for (const member of staffMembers.values()) {
+                    await newThread.members.add(member.id).catch(() => null);
+                }
+            }
+
+            // Moving creates a brand new thread, so the old one's message history doesn't carry over —
+            // give staff a one-click link to the full log right away instead of making them run a
+            // separate action to see what was said before the move.
+            await backfillThreadChatHistory(thread, channel).catch(() => null);
+            const logToken = await getOrCreateLogToken(thread);
+            await newThread.send({ embeds: [modmailNoticeEmbed(`Moved to **${target.label}**.\nFull history before this move: ${dashboardEnv.DASHBOARD_URL}/logs/${logToken}`)] });
 
             await database.modmailThreads.update(thread.id, { categoryKey: target.key, channelId: newThread.id });
             await channel.send({ embeds: [modmailNoticeEmbed(`Moved to **${target.label}** — see ${newThread}.`)] });
