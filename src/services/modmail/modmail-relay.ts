@@ -168,6 +168,12 @@ export async function reopenModmailThread(guild: Guild, thread: IRawModmailThrea
     const userGuild = guild.id === userGuildId ? guild : guild.client.guilds.cache.get(userGuildId);
     const member = userGuild ? (userGuild.members.cache.get(thread.userId) ?? await userGuild.members.fetch(thread.userId).catch(() => null)) : null;
 
+    const possessive = actorUserId === thread.userId ? 'their' : 'this';
+    const recreatedNote = async () => {
+        const logToken = await getOrCreateLogToken(thread);
+        return `↩️ ${actorMention} has reopened ${possessive} previously closed thread, continuing.\nloglink: ${dashboardEnv.DASHBOARD_URL}/logs/${logToken}`;
+    };
+
     // The client sets allowedMentions: { parse: [] } globally, so without this override the role mention
     // above would render as plain text and never actually notify/highlight anyone. The ping (a raw
     // mention) has to stay in `content` — Discord embeds can't carry a live, notifying mention.
@@ -178,16 +184,14 @@ export async function reopenModmailThread(guild: Guild, thread: IRawModmailThrea
         const headerEmbed = await buildThreadHeaderEmbed(userGuild!, member, categoryLabel, title, previousThreadCount);
         const headerMessage = await threadChannel.send({ content: pingContent || undefined, embeds: [headerEmbed], allowedMentions: { roles: effectiveStaffRoleIds } }).catch(() => null);
         await headerMessage?.pin().catch(() => null);
+        if (recreated) {
+            await threadChannel.send({ embeds: [modmailNoticeEmbed(await recreatedNote())] }).catch(() => null);
+        }
     } else {
         // Member couldn't be resolved (e.g. they've since left the server) — fall back to a plain notice
         // rather than failing the whole reopen over a missing profile.
-        const openingNote = recreated
-            ? `↩️ Continuing thread #${thread.threadNumber} — its original channel wasn't a usable Discord thread (likely imported from a legacy bot), so a new channel was created for it. Full prior history is still available via the transcript viewer.`
-            : `🔓 Thread reopened by ${actorMention}.`;
+        const openingNote = recreated ? await recreatedNote() : `🔓 Thread reopened by ${actorMention}.`;
         await threadChannel.send({ content: pingContent || undefined, embeds: [modmailNoticeEmbed(openingNote)], allowedMentions: { roles: effectiveStaffRoleIds } }).catch(() => null);
-    }
-    if (recreated) {
-        await threadChannel.send({ embeds: [modmailNoticeEmbed(`↩️ Its original channel wasn't a usable Discord thread (likely imported from a legacy bot), so a new channel was created for it. Full prior history is still available via the transcript viewer.`)] }).catch(() => null);
     }
 
     // A role ping alone doesn't make a private thread show up in anyone's channel list — only actual
@@ -376,7 +380,10 @@ export async function handleIncomingDm(message: Message): Promise<void> {
     }
     const { channel: threadChannel, recreated } = resolved;
     if (recreated) {
-        await threadChannel.send({ embeds: [modmailNoticeEmbed(`↩️ Continuing thread #${thread.threadNumber} — its original channel wasn't a usable Discord thread (likely imported from a legacy bot), so a new channel was created for it. Full prior history is still available via the transcript viewer.`)] }).catch(() => null);
+        const note = thread.migratedFromLegacy
+            ? `↩️ Continuing thread #${thread.threadNumber} — its original channel was from the old legacy bot (never a real Discord thread), so a new channel was created for it. Full prior history is still available via the transcript viewer.`
+            : `↩️ Continuing thread #${thread.threadNumber} — its channel is gone, so a new one was created for it.`;
+        await threadChannel.send({ embeds: [modmailNoticeEmbed(note)] }).catch(() => null);
     }
 
     // The relay copy previously showed as a plain message from the bot with no indication of who

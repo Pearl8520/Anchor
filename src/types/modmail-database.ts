@@ -55,6 +55,7 @@ export interface IRawModmailThread {
     lastMessageAt?: number | null;
     reminderSentAt?: number | null; // cleared whenever a new from-user message lands, so a later message can trigger a fresh reminder
     username?: string | null; // snapshot at creation time — mainly for migrated legacy threads, whose user may no longer be cached/resolvable live
+    migratedFromLegacy?: boolean; // true only for threads the one-time legacy-bot data migration actually created — never set by live code, so it's a reliable signal (not a guess) for whether a missing channel really is that migration's old plain-channel id rather than any other reason a channel could be gone.
     suspended?: boolean; // pauses relay both ways without closing/archiving the thread — orthogonal to status (a suspended thread is still 'open' for duplicate-thread-prevention purposes), toggled via /mail action:Suspend|Unsuspend
     logToken?: string | null; // long UUID (crypto.randomUUID()) used in the public /logs/:id link — separate from the short internal `id` so that isn't what's exposed publicly. Generated at thread creation for new threads; lazily generated+persisted on first Log Link use for older threads that predate this field.
     // /mail action:Close duration:<e.g. 1h> — schedules a future close instead of closing immediately.
