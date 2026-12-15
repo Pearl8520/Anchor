@@ -83,6 +83,7 @@ export interface IRawModmailMessage {
     createdAt: number;
     messageNumber?: number | null;  // to-user only — per-thread sequential number staff reference to edit their own reply
     displayName?: string | null;    // to-user only — the identity shown when sent, reused verbatim on edit so it can't drift if the staffer's role config changes later
+    staffDisplayName?: string | null; // to-user only — identity shown to STAFF in the thread when sent (richer — includes the real username even on a plain Reply); only for transcript display, never sent to the user
 }
 
 /** A staff member's preferred display identity for non-anonymous replies in a given guild — set via /mail-role. roleId: null means "use the default (highest configured staff role the member currently holds)". */
