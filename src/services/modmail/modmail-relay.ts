@@ -566,7 +566,8 @@ export async function replyToModmailThread(
         attachmentUrls,
         createdAt: Date.now(),
         messageNumber,
-        displayName
+        displayName,
+        staffDisplayName: staffThreadName
     });
 
     // Feeds the unanswered-thread reminder — a staff reply always clears the pending state.

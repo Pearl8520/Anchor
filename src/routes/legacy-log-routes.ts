@@ -189,7 +189,7 @@ const FILTER_BAR = `<div class="log-filters">
 function speakerLabelLive(message: IRawModmailMessage, thread: IRawModmailThread): string {
     switch (message.direction) {
         case 'system': return 'System';
-        case 'to-user': return message.displayName || 'Staff';
+        case 'to-user': return message.staffDisplayName || message.displayName || 'Staff';
         case 'staff-chat': return `${message.displayName || 'Staff'} (internal)`;
         case 'from-user': return thread.username || 'User';
         default: return 'Unknown';
