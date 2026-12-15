@@ -541,7 +541,9 @@ export async function replyToModmailThread(
     // personal name in that case, which would otherwise show as a redundant "Name (Name)").
     const messageNumber = (await database.modmailMessages.countStaffReplies(thread.id)) + 1;
     const threadFooter = `#${messageNumber}${anonymous ? '' : ' · shown to user as role only'}`;
-    const staffThreadName = roleName !== staffDisplayName ? `${roleName} (${staffDisplayName})` : staffDisplayName;
+    // Real Reply (anonymous=true) reveals the real identity to the user as "Username (Role)" -- mirror
+    // that same username-first order for staff here too. Plain Reply stays role-first, unchanged.
+    const staffThreadName = anonymous ? displayName : (roleName !== staffDisplayName ? `${roleName} (${staffDisplayName})` : staffDisplayName);
     const sendThreadCopy = () => channel.send(buildRelayPayload(text || '*(attachment)*', mediaUrls, nonMediaFiles, { name: staffThreadName, footer: threadFooter }, staffColor, convertedImages));
     const relayed = permissionGuard
         ? await permissionGuard(
