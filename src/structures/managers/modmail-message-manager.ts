@@ -34,6 +34,10 @@ export default class ModmailMessageManager {
         await this.collection.updateOne({ id }, { $set: { body } });
     }
 
+    async updateAttachmentUrls(id: string, attachmentUrls: string[]): Promise<void> {
+        await this.collection.updateOne({ id }, { $set: { attachmentUrls } });
+    }
+
     /** Used by the website's transcript delete — removes every message belonging to a thread that's being deleted. */
     async deleteByThread(modmailThreadId: string): Promise<void> {
         await this.collection.deleteMany({ modmailThreadId });

@@ -1,7 +1,51 @@
 import { Attachment, AttachmentBuilder, Collection, ColorResolvable, EmbedBuilder, FileBuilder, Guild, MediaGalleryBuilder, MediaGalleryItemBuilder, MessageFlags, PermissionFlagsBits, Sticker, StickerFormatType, TextChannel, TextDisplayBuilder, Webhook } from "discord.js";
 import convert from "heic-convert";
+import fs from "fs";
+import path from "path";
+import { nanoid } from "nanoid";
 import { IModmailCategory } from "../../types/database.js";
 import { Colors } from "../../utils/util.js";
+import { dashboardEnv } from "../../config.js";
+
+// Discord's own attachment URLs (cdn.discordapp.com AND media.discordapp.net alike) are always
+// time-signed (ex=/is=/hm= params) and go stale — there is no Discord-hosted link that never expires.
+// A transcript meant to be read back at any point in the future can't depend on that, so every
+// attachment gets downloaded once and re-hosted permanently under this bot's own domain instead.
+const MODMAIL_ATTACHMENTS_DIR = path.join(process.cwd(), 'assets/modmail-attachments');
+const MODMAIL_ATTACHMENTS_BASE_URL = `${dashboardEnv.DASHBOARD_URL}/modmail-attachments`;
+
+/** Already self-hosted — no Discord signature to go stale, nothing to re-archive. */
+export function isArchivedAttachmentUrl(url: string): boolean {
+    return url.startsWith(MODMAIL_ATTACHMENTS_BASE_URL);
+}
+
+function safeFileName(name: string): string {
+    return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100);
+}
+
+/** Downloads each URL (while its Discord signature is still fresh, i.e. right when the message is
+ * actually received) and re-hosts it permanently. Falls back to the original URL for any single file
+ * that fails to download, rather than losing the whole message over one bad fetch. */
+export async function archiveAttachmentUrls(urls: string[], threadId: string): Promise<string[]> {
+    const results: string[] = [];
+    for (const url of urls) {
+        try {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
+            const buffer = Buffer.from(await res.arrayBuffer());
+            const originalName = safeFileName(new URL(url).pathname.split('/').pop() || 'file');
+            const fileName = `${nanoid(10)}-${originalName}`;
+            const dir = path.join(MODMAIL_ATTACHMENTS_DIR, threadId);
+            await fs.promises.mkdir(dir, { recursive: true });
+            await fs.promises.writeFile(path.join(dir, fileName), buffer);
+            results.push(`${MODMAIL_ATTACHMENTS_BASE_URL}/${threadId}/${fileName}`);
+        } catch (err) {
+            console.error('[modmail-relay-content] Attachment archive failed, keeping the original (expiring) link:', err);
+            results.push(url);
+        }
+    }
+    return results;
+}
 
 /** Converts a settings doc's stored `#RRGGBB` string (or null/undefined) into a ColorResolvable the embed builders actually accept — discord.js's ColorResolvable type doesn't accept a plain `string`, only its own template-literal/numeric forms, so every configurable-color call site needs this instead of passing the stored hex straight through. */
 export function resolveEmbedColor(hex: string | null | undefined): number | undefined {

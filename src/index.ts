@@ -3,6 +3,7 @@ dotenv.config();
 import client from "./core/client";
 import { ErrorHandler } from './structures/error-handler';
 import express, { json } from 'express';
+import path from 'path';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { Logger } from './structures/logger';
@@ -48,6 +49,7 @@ app.use(cors({
     credentials: true
 }));
 app.use(json())
+app.use('/modmail-attachments', express.static(path.join(process.cwd(), 'assets/modmail-attachments')));
 app.use(cookieParser(dashboardEnv.SESSION_COOKIE_SECRET));
 app.use(attachSession);
 

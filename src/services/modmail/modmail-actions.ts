@@ -3,7 +3,7 @@ import { InGuildChatInputInteraction } from "../../types/discord.js";
 import { database } from "../../core/database.js";
 import { ErrorHandler } from "../../structures/error-handler.js";
 import { replyToModmailThread, editModmailReply, reopenModmailThread, buildTranscriptFile, closeModmailThread, getOrCreateLogToken, ReplyResult } from "./modmail-relay.js";
-import { buildStickerRelay, modmailNoticeEmbed } from "./modmail-relay-content.js";
+import { buildStickerRelay, modmailNoticeEmbed, archiveAttachmentUrls, isArchivedAttachmentUrl, getMediaAttachmentUrls, fetchNonMediaFiles, convertHeicAttachments, relayAttachmentsToLogChannel } from "./modmail-relay-content.js";
 import { findMatchingCategory } from "./modmail-config.js";
 import { createModmailThread } from "./modmail-intake.js";
 import { IRawModmailThread } from "../../types/database.js";
@@ -68,7 +68,11 @@ async function promptForAttachmentReply(interaction: InGuildChatInputInteraction
  */
 export async function backfillThreadChatHistory(thread: IRawModmailThread, channel: ThreadChannel): Promise<void> {
     const existing = await database.modmailMessages.fetchByThread(thread.id);
-    const existingMessageIds = new Set(existing.map(m => m.relayMessageId).filter((id): id is string => !!id));
+    const existingByRelayId = new Map(existing.filter(m => m.relayMessageId).map(m => [m.relayMessageId as string, m]));
+    const createdThisRun = new Set<string>();
+
+    const settingsForLog = await database.modmailSettings.fetch(channel.guild.id);
+    const categoryForLog = settingsForLog?.categories.find(c => c.key === thread.categoryKey);
 
     let before: string | undefined;
     while (true) {
@@ -76,9 +80,34 @@ export async function backfillThreadChatHistory(thread: IRawModmailThread, chann
         if (batch.size === 0) break;
 
         for (const message of batch.values()) {
+            const existingRecord = existingByRelayId.get(message.id);
+            if (existingRecord) {
+                // Attachments are archived to our own permanent storage at send time now, but any message
+                // still sitting on a raw (pre-fix) Discord URL never gets a second chance once that
+                // signature goes stale — self-heal it here, while the thread channel's still reachable
+                // and the live Discord URL (freshly re-signed by this very fetch) is still good, rather
+                // than leaving it broken forever.
+                const stillUnarchived = existingRecord.attachmentUrls.some(u => !isArchivedAttachmentUrl(u));
+                if (stillUnarchived && message.attachments.size > 0) {
+                    const liveAttachmentUrls = [...message.attachments.values()].map(a => a.url);
+                    const archived = await archiveAttachmentUrls(liveAttachmentUrls, thread.id);
+                    await database.modmailMessages.updateAttachmentUrls(existingRecord.id, archived);
+                }
+                continue;
+            }
+
+            // Only genuinely new, non-webhook messages get backfilled as fresh staff-chat entries —
+            // webhook-relayed (from-user/to-user) messages are already recorded elsewhere at send time.
             if (message.webhookId) continue; // the relay webhook's own visual copy of a reply/DM — already persisted separately
             if (message.author.bot || message.system) continue;
-            if (existingMessageIds.has(message.id)) continue;
+            if (createdThisRun.has(message.id)) continue;
+
+            if (message.attachments.size > 0) {
+                const mediaUrls = getMediaAttachmentUrls(message.attachments);
+                const nonMediaFiles = await fetchNonMediaFiles(message.attachments);
+                const convertedImages = await convertHeicAttachments(message.attachments);
+                await relayAttachmentsToLogChannel(channel.guild, categoryForLog, thread.threadNumber, message.member?.displayName ?? message.author.username, mediaUrls, nonMediaFiles, convertedImages);
+            }
 
             await database.modmailMessages.create({
                 id: nanoid(12),
@@ -88,11 +117,11 @@ export async function backfillThreadChatHistory(thread: IRawModmailThread, chann
                 body: message.content,
                 dmMessageId: null,
                 relayMessageId: message.id,
-                attachmentUrls: [...message.attachments.values()].map(a => a.url),
+                attachmentUrls: await archiveAttachmentUrls([...message.attachments.values()].map(a => a.url), thread.id),
                 createdAt: message.createdTimestamp,
                 displayName: message.member?.displayName ?? message.author.username
             });
-            existingMessageIds.add(message.id);
+            createdThisRun.add(message.id);
         }
 
         before = batch.last()?.id;

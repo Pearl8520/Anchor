@@ -5,7 +5,7 @@ import { database } from "../../core/database.js";
 import { IRawModmailThread, IRawModmailSettings } from "../../types/database.js";
 import { handleRawDmIntake, resolveMutualEnabledGuilds, resolveEffectiveStaffRoleIds, buildThreadHeaderEmbed } from "./modmail-intake.js";
 import { ErrorHandler } from "../../structures/error-handler.js";
-import { buildStickerRelay, fetchNonMediaFiles, buildRelayPayload, getMediaAttachmentUrls, relayAttachmentsToLogChannel, modmailNoticeEmbed, getOrCreateRelayWebhook, convertHeicAttachments, fetchMediaForReupload, resolveEmbedColor } from "./modmail-relay-content.js";
+import { buildStickerRelay, fetchNonMediaFiles, buildRelayPayload, getMediaAttachmentUrls, relayAttachmentsToLogChannel, modmailNoticeEmbed, getOrCreateRelayWebhook, convertHeicAttachments, fetchMediaForReupload, resolveEmbedColor, archiveAttachmentUrls } from "./modmail-relay-content.js";
 import { dashboardEnv } from "../../config.js";
 
 const disableModmail = (guildId: string) => database.modmailSettings.setEnabled(guildId, false);
@@ -457,7 +457,7 @@ export async function handleIncomingDm(message: Message): Promise<void> {
         body: message.content,
         dmMessageId: message.id,
         relayMessageId: relayed.id,
-        attachmentUrls,
+        attachmentUrls: await archiveAttachmentUrls(attachmentUrls, thread.id),
         createdAt: Date.now()
     });
 
@@ -563,7 +563,7 @@ export async function replyToModmailThread(
         body: text,
         dmMessageId: dmSent.id,
         relayMessageId: relayed?.id ?? null,
-        attachmentUrls,
+        attachmentUrls: await archiveAttachmentUrls(attachmentUrls, thread.id),
         createdAt: Date.now(),
         messageNumber,
         displayName,
